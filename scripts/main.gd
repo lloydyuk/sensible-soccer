@@ -51,7 +51,7 @@ func _physics_process(delta: float) -> void:
 	elif ball_owner == 2:
 		ball_position = defender_position + Vector2(-24.0, 0.0)
 		defender_possession_time += delta
-		if defender_possession_time >= 0.8:
+		if defender_possession_time >= 1.5:
 			_defender_shoot()
 	else:
 		_update_ball(delta)
@@ -74,7 +74,6 @@ func _update_defender(delta: float) -> void:
 		defender_position = defender_position.move_toward(
 			Vector2(FIELD.position.x + 110.0, 270.0), DEFENDER_SPEED * delta
 		)
-		var controlled_position := player_position if selected_player == 0 else teammate_position
 		return
 
 	var target := ball_position
@@ -93,7 +92,7 @@ func _update_defender(delta: float) -> void:
 
 
 func _try_tackle() -> void:
-	if not Input.is_action_just_pressed("tackle") or ball_owner != 2:
+	if not Input.is_action_just_pressed("shoot") or ball_owner != 2:
 		return
 
 	var controlled_position := player_position if selected_player == 0 else teammate_position
@@ -235,4 +234,4 @@ func _draw() -> void:
 	draw_circle(drawn_ball, 2.0, Color(0.12, 0.12, 0.12))
 
 	draw_string(ThemeDB.fallback_font, Vector2(28.0, 30.0), "BLUE  %d  -  %d  RED" % [blue_score, red_score], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(100.0, 525.0), "Move: Stick   Pass: A   Lob: B   Through: Y   Shoot: X   Switch: LB   Tackle: RB", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(74.0, 525.0), "Move: Stick   Pass: A   Lob: B   Through: Y   Shoot / Tackle: X   Switch: LB", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
