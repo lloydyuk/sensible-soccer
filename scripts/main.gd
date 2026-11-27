@@ -4,6 +4,7 @@ const FIELD := Rect2(40.0, 40.0, 880.0, 460.0)
 const PLAYER_SPEED := 250.0
 const SUPPORT_SPEED := 170.0
 const DEFENDER_SPEED := 150.0
+const TACKLE_RANGE := 48.0
 const BALL_FRICTION := 260.0
 const GOAL_TOP := 220.0
 const GOAL_BOTTOM := 320.0
@@ -23,6 +24,10 @@ var defender_possession_time := 0.0
 
 
 func _physics_process(delta: float) -> void:
+	if Input.is_action_just_pressed("switch_player"):
+		selected_player = 1 - selected_player
+	_try_tackle()
+
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if selected_player == 0:
 		player_position = _clamp_to_field(player_position + movement * PLAYER_SPEED * delta)
@@ -70,11 +75,6 @@ func _update_defender(delta: float) -> void:
 			Vector2(FIELD.position.x + 110.0, 270.0), DEFENDER_SPEED * delta
 		)
 		var controlled_position := player_position if selected_player == 0 else teammate_position
-		if defender_position.distance_to(controlled_position) < 34.0:
-			ball_owner = -1
-			ball_position = defender_position
-			ball_velocity = (controlled_position - defender_position).normalized() * 220.0
-			defender_possession_time = 0.0
 		return
 
 	var target := ball_position
@@ -89,6 +89,18 @@ func _update_defender(delta: float) -> void:
 		defender_possession_time = 0.0
 	elif (ball_owner == 0 or ball_owner == 1) and defender_position.distance_to(target) < 30.0:
 		ball_owner = 2
+		defender_possession_time = 0.0
+
+
+func _try_tackle() -> void:
+	if not Input.is_action_just_pressed("tackle") or ball_owner != 2:
+		return
+
+	var controlled_position := player_position if selected_player == 0 else teammate_position
+	if controlled_position.distance_to(defender_position) <= TACKLE_RANGE:
+		ball_owner = selected_player
+		ball_velocity = Vector2.ZERO
+		ball_vertical_velocity = 0.0
 		defender_possession_time = 0.0
 
 
@@ -223,4 +235,4 @@ func _draw() -> void:
 	draw_circle(drawn_ball, 2.0, Color(0.12, 0.12, 0.12))
 
 	draw_string(ThemeDB.fallback_font, Vector2(28.0, 30.0), "BLUE  %d  -  %d  RED" % [blue_score, red_score], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(320.0, 525.0), "Move: Left Stick   Pass: A   Lob: B   Through: Y   Shoot: X", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(100.0, 525.0), "Move: Stick   Pass: A   Lob: B   Through: Y   Shoot: X   Switch: LB   Tackle: RB", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
