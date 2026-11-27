@@ -4,7 +4,8 @@ const FIELD := Rect2(40.0, 40.0, 880.0, 460.0)
 const PLAYER_SPEED := 250.0
 const SUPPORT_SPEED := 170.0
 const DEFENDER_SPEED := 150.0
-const TACKLE_RANGE := 48.0
+const TACKLE_RANGE := 72.0
+const TACKLE_RECOVERY := 0.8
 const BALL_FRICTION := 260.0
 const GOAL_TOP := 220.0
 const GOAL_BOTTOM := 320.0
@@ -21,12 +22,13 @@ var selected_player := 0
 var blue_score := 0
 var red_score := 0
 var defender_possession_time := 0.0
+var defender_recovery_time := 0.0
 
 
 func _physics_process(delta: float) -> void:
+	defender_recovery_time = maxf(0.0, defender_recovery_time - delta)
 	if Input.is_action_just_pressed("switch_player"):
 		selected_player = 1 - selected_player
-	_try_tackle()
 
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if selected_player == 0:
@@ -44,6 +46,7 @@ func _physics_process(delta: float) -> void:
 		)
 
 	_update_defender(delta)
+	var tackled := _try_tackle()
 	if ball_owner == 0:
 		ball_position = player_position + Vector2(24.0, 0.0)
 	elif ball_owner == 1:
@@ -56,7 +59,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_update_ball(delta)
 
-	if ball_owner == 0 or ball_owner == 1:
+	if (ball_owner == 0 or ball_owner == 1) and not tackled:
 		_try_kick()
 
 	queue_redraw()
@@ -70,6 +73,9 @@ func _clamp_to_field(position: Vector2) -> Vector2:
 
 
 func _update_defender(delta: float) -> void:
+	if defender_recovery_time > 0.0:
+		return
+
 	if ball_owner == 2:
 		defender_position = defender_position.move_toward(
 			Vector2(FIELD.position.x + 110.0, 270.0), DEFENDER_SPEED * delta
@@ -91,16 +97,23 @@ func _update_defender(delta: float) -> void:
 		defender_possession_time = 0.0
 
 
-func _try_tackle() -> void:
-	if not Input.is_action_just_pressed("shoot") or ball_owner != 2:
-		return
+func _try_tackle() -> bool:
+	var tackle_pressed := Input.is_action_pressed("shoot") or Input.is_action_pressed("tackle")
+	if not tackle_pressed or ball_owner != 2:
+		return false
 
 	var controlled_position := player_position if selected_player == 0 else teammate_position
-	if controlled_position.distance_to(defender_position) <= TACKLE_RANGE:
-		ball_owner = selected_player
-		ball_velocity = Vector2.ZERO
-		ball_vertical_velocity = 0.0
-		defender_possession_time = 0.0
+	if controlled_position.distance_to(defender_position) > TACKLE_RANGE:
+		return false
+
+	ball_owner = selected_player
+	ball_position = controlled_position + Vector2(24.0, 0.0)
+	ball_velocity = Vector2.ZERO
+	ball_height = 0.0
+	ball_vertical_velocity = 0.0
+	defender_possession_time = 0.0
+	defender_recovery_time = TACKLE_RECOVERY
+	return true
 
 
 func _defender_shoot() -> void:
@@ -202,6 +215,7 @@ func _reset_play() -> void:
 	ball_owner = 0
 	selected_player = 0
 	defender_possession_time = 0.0
+	defender_recovery_time = 0.0
 
 
 func _draw() -> void:
@@ -234,4 +248,4 @@ func _draw() -> void:
 	draw_circle(drawn_ball, 2.0, Color(0.12, 0.12, 0.12))
 
 	draw_string(ThemeDB.fallback_font, Vector2(28.0, 30.0), "BLUE  %d  -  %d  RED" % [blue_score, red_score], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(74.0, 525.0), "Move: Stick   Pass: A   Lob: B   Through: Y   Shoot / Tackle: X   Switch: LB", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(52.0, 525.0), "Move: Stick   Pass: A   Lob: B   Through: Y   X: Shoot / Hold to Tackle   Switch: LB", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)

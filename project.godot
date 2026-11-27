@@ -54,3 +54,7 @@ switch_player={
 "deadzone": 0.5,
 "events": [Object(InputEventKey,"physical_keycode":4194306), Object(InputEventJoypadButton,"button_index":9)]
 }
+tackle={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":69)]
+}

@@ -12,6 +12,6 @@ A small Godot 4 arcade-football prototype for Windows, using an Xbox controller 
 | Through ball | Y | T |
 | Shoot | X | X |
 | Switch player | LB | Tab |
-| Tackle opponent (when defending) | X | X |
+| Tackle opponent (when defending) | Hold X | Hold E |
 
-Open `project.godot` in Godot 4 and run the project. The prototype includes two blue players, a red defender that chases the ball and can shoot at the blue goal, and scoring for both sides. Passes target the other blue player; control switches to them when they receive the ball or when you press LB. Press X near the defender while they have the ball to tackle; X shoots when your team has possession. Tackle range is limited, so move close to the opponent first.
+Open `project.godot` in Godot 4 and run the project. The prototype includes two blue players, a red defender that chases the ball and can shoot at the blue goal, and scoring for both sides. Passes target the other blue player; control switches to them when they receive the ball or when you press LB. Hold X near the defender while they have the ball to tackle; X shoots when your team has possession. Tackling now works throughout the button hold and gives the opponent a brief recovery period after a successful tackle.
