@@ -8,6 +8,7 @@ const OPPONENT_CARRY_SPEED := 115.0
 const OPPONENT_SHOT_RANGE := 300.0
 const OPPONENT_SHOT_DELAY := 0.6
 const SHOT_LANE_CLEARANCE := 32.0
+const MAX_PASS_CHARGE := 1.0
 const TACKLE_RANGE := 72.0
 const TACKLE_RECOVERY := 0.8
 const BALL_FRICTION := 260.0
@@ -27,6 +28,8 @@ var blue_score := 0
 var red_score := 0
 var defender_possession_time := 0.0
 var defender_recovery_time := 0.0
+var charged_action := ""
+var pass_charge_time := 0.0
 
 
 func _physics_process(delta: float) -> void:
@@ -61,7 +64,10 @@ func _physics_process(delta: float) -> void:
 		_update_ball(delta)
 
 	if (ball_owner == 0 or ball_owner == 1) and not tackled:
-		_try_kick()
+		_update_kick_input(delta)
+	elif ball_owner != 0 and ball_owner != 1:
+		charged_action = ""
+		pass_charge_time = 0.0
 
 	queue_redraw()
 
@@ -185,18 +191,28 @@ func _defender_shoot(target: Vector2) -> void:
 	defender_possession_time = 0.0
 
 
-func _try_kick() -> void:
-	if Input.is_action_just_pressed("pass"):
-		_kick("pass")
-	elif Input.is_action_just_pressed("lob_pass"):
-		_kick("lob")
-	elif Input.is_action_just_pressed("through_ball"):
-		_kick("through")
-	elif Input.is_action_just_pressed("shoot"):
+func _update_kick_input(delta: float) -> void:
+	if charged_action != "":
+		if Input.is_action_pressed(charged_action):
+			pass_charge_time = minf(pass_charge_time + delta, MAX_PASS_CHARGE)
+		elif Input.is_action_just_released(charged_action):
+			var power := pass_charge_time / MAX_PASS_CHARGE
+			_kick(charged_action, power)
+			charged_action = ""
+			pass_charge_time = 0.0
+		return
+
+	for action in ["pass", "lob_pass", "through_ball"]:
+		if Input.is_action_just_pressed(action):
+			charged_action = action
+			pass_charge_time = 0.0
+			return
+
+	if Input.is_action_just_pressed("shoot"):
 		_kick("shoot")
 
 
-func _kick(kind: String) -> void:
+func _kick(kind: String, power: float = 1.0) -> void:
 	var carrier_position := player_position if ball_owner == 0 else teammate_position
 	var receiver_position := teammate_position if ball_owner == 0 else player_position
 	var direction := Vector2.RIGHT
@@ -204,16 +220,26 @@ func _kick(kind: String) -> void:
 	ball_vertical_velocity = 0.0
 
 	if kind == "pass":
-		direction = (receiver_position - carrier_position).normalized()
-		speed = sqrt(2.0 * BALL_FRICTION * carrier_position.distance_to(receiver_position) * 1.1)
+		var pass_target := carrier_position.lerp(
+			receiver_position, lerpf(0.35, 1.15, power)
+		)
+		direction = (pass_target - carrier_position).normalized()
+		speed = _ground_pass_speed(carrier_position.distance_to(pass_target))
 	elif kind == "lob":
-		direction = (receiver_position - carrier_position).normalized()
-		ball_vertical_velocity = 280.0
-		speed = (carrier_position.distance_to(receiver_position) + 0.5 * BALL_FRICTION * 0.78 * 0.78) / 0.78
+		var lob_target := carrier_position.lerp(
+			receiver_position, lerpf(0.35, 1.15, power)
+		)
+		direction = (lob_target - carrier_position).normalized()
+		ball_vertical_velocity = lerpf(100.0, 300.0, power)
+		var flight_time := 2.0 * sqrt(2.0 * ball_vertical_velocity / 720.0)
+		speed = (
+			carrier_position.distance_to(lob_target)
+			+ 0.5 * BALL_FRICTION * flight_time * flight_time
+		) / flight_time
 	elif kind == "through":
-		var target := receiver_position + Vector2(100.0, 0.0)
+		var target := receiver_position + Vector2(40.0 + 120.0 * power, 0.0)
 		direction = (target - carrier_position).normalized()
-		speed = sqrt(2.0 * BALL_FRICTION * carrier_position.distance_to(target) * 1.1)
+		speed = _ground_pass_speed(carrier_position.distance_to(target))
 	elif kind == "shoot":
 		var aim := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 		direction = aim if aim.length_squared() > 0.01 else Vector2.RIGHT
@@ -222,6 +248,10 @@ func _kick(kind: String) -> void:
 	ball_owner = -1
 	ball_position = carrier_position + direction * 30.0
 	ball_velocity = direction * speed
+
+
+func _ground_pass_speed(distance: float) -> float:
+	return sqrt(2.0 * BALL_FRICTION * distance * 1.1)
 
 
 func _update_ball(delta: float) -> void:
@@ -301,6 +331,16 @@ func _draw() -> void:
 	draw_circle(player_position + Vector2(-4.0, -3.0), 4.0, Color(0.95, 0.95, 1.0))
 	var selected_position := player_position if selected_player == 0 else teammate_position
 	draw_arc(selected_position, 20.0, 0.0, TAU, 32, Color(1.0, 0.9, 0.25), 2.0)
+	if charged_action != "":
+		var meter_position := Vector2(
+			clampf(selected_position.x - 26.0, FIELD.position.x, FIELD.end.x - 54.0),
+			clampf(selected_position.y - 46.0, FIELD.position.y, FIELD.end.y - 16.0)
+		)
+		draw_rect(Rect2(meter_position, Vector2(52.0, 8.0)), Color(0.08, 0.08, 0.08, 0.85))
+		draw_rect(
+			Rect2(meter_position + Vector2(1.0, 1.0), Vector2(50.0 * pass_charge_time / MAX_PASS_CHARGE, 6.0)),
+			Color(1.0, 0.85, 0.2)
+		)
 	draw_circle(defender_position, 15.0, Color(0.86, 0.16, 0.16))
 	draw_circle(defender_position + Vector2(-4.0, -3.0), 4.0, Color(1.0, 0.82, 0.82))
 	var drawn_ball := ball_position - Vector2(0.0, ball_height)
@@ -309,4 +349,4 @@ func _draw() -> void:
 	draw_circle(drawn_ball, 2.0, Color(0.12, 0.12, 0.12))
 
 	draw_string(ThemeDB.fallback_font, Vector2(28.0, 30.0), "BLUE  %d  -  %d  RED" % [blue_score, red_score], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
-	draw_string(ThemeDB.fallback_font, Vector2(52.0, 525.0), "Move: Stick   Pass: A   Lob: B   Through: Y   X: Shoot / Hold to Tackle   Switch: LB", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(52.0, 525.0), "Move: Stick   A/B/Y: Hold and release to charge   X: Shoot / Tackle   Switch: LB", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
