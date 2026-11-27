@@ -30,6 +30,24 @@ var defender_possession_time := 0.0
 var defender_recovery_time := 0.0
 var charged_action := ""
 var pass_charge_time := 0.0
+var pass_charge_started_msec := 0
+
+
+func _input(event: InputEvent) -> void:
+	for action in ["pass", "lob_pass", "through_ball"]:
+		if event.is_action_pressed(action, false):
+			if (ball_owner == 0 or ball_owner == 1) and charged_action == "":
+				charged_action = action
+				pass_charge_started_msec = Time.get_ticks_msec()
+				pass_charge_time = 0.0
+			return
+		elif event.is_action_released(action):
+			if charged_action == action:
+				_update_pass_charge_time()
+				if ball_owner == 0 or ball_owner == 1:
+					_kick(charged_action, pass_charge_time / MAX_PASS_CHARGE)
+				_clear_pass_charge()
+			return
 
 
 func _physics_process(delta: float) -> void:
@@ -64,10 +82,9 @@ func _physics_process(delta: float) -> void:
 		_update_ball(delta)
 
 	if (ball_owner == 0 or ball_owner == 1) and not tackled:
-		_update_kick_input(delta)
+		_update_kick_input()
 	elif ball_owner != 0 and ball_owner != 1:
-		charged_action = ""
-		pass_charge_time = 0.0
+		_clear_pass_charge()
 
 	queue_redraw()
 
@@ -191,25 +208,22 @@ func _defender_shoot(target: Vector2) -> void:
 	defender_possession_time = 0.0
 
 
-func _update_kick_input(delta: float) -> void:
-	if charged_action != "":
-		if Input.is_action_pressed(charged_action):
-			pass_charge_time = minf(pass_charge_time + delta, MAX_PASS_CHARGE)
-		elif Input.is_action_just_released(charged_action):
-			var power := pass_charge_time / MAX_PASS_CHARGE
-			_kick(charged_action, power)
-			charged_action = ""
-			pass_charge_time = 0.0
-		return
-
-	for action in ["pass", "lob_pass", "through_ball"]:
-		if Input.is_action_just_pressed(action):
-			charged_action = action
-			pass_charge_time = 0.0
-			return
-
+func _update_kick_input() -> void:
+	_update_pass_charge_time()
 	if Input.is_action_just_pressed("shoot"):
 		_kick("shoot")
+
+
+func _update_pass_charge_time() -> void:
+	if charged_action != "":
+		var elapsed := float(Time.get_ticks_msec() - pass_charge_started_msec) / 1000.0
+		pass_charge_time = minf(elapsed, MAX_PASS_CHARGE)
+
+
+func _clear_pass_charge() -> void:
+	charged_action = ""
+	pass_charge_time = 0.0
+	pass_charge_started_msec = 0
 
 
 func _kick(kind: String, power: float = 1.0) -> void:
