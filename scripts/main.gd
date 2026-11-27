@@ -2,56 +2,141 @@ extends Node2D
 
 const FIELD := Rect2(40.0, 40.0, 880.0, 460.0)
 const PLAYER_SPEED := 250.0
+const SUPPORT_SPEED := 170.0
+const DEFENDER_SPEED := 150.0
 const BALL_FRICTION := 260.0
 const GOAL_TOP := 220.0
 const GOAL_BOTTOM := 320.0
 
 var player_position := Vector2(260.0, 270.0)
+var teammate_position := Vector2(370.0, 350.0)
+var defender_position := Vector2(700.0, 270.0)
 var ball_position := Vector2(288.0, 270.0)
 var ball_velocity := Vector2.ZERO
 var ball_height := 0.0
 var ball_vertical_velocity := 0.0
-var player_has_ball := true
-var score := 0
+var ball_owner := 0
+var selected_player := 0
+var blue_score := 0
+var red_score := 0
+var defender_possession_time := 0.0
 
 
 func _physics_process(delta: float) -> void:
 	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	player_position += movement * PLAYER_SPEED * delta
-	player_position.x = clampf(player_position.x, FIELD.position.x + 18.0, FIELD.end.x - 18.0)
-	player_position.y = clampf(player_position.y, FIELD.position.y + 18.0, FIELD.end.y - 18.0)
+	if selected_player == 0:
+		player_position = _clamp_to_field(player_position + movement * PLAYER_SPEED * delta)
+	else:
+		teammate_position = _clamp_to_field(teammate_position + movement * PLAYER_SPEED * delta)
 
-	if player_has_ball:
-		ball_position = player_position + Vector2(28.0, 0.0)
-		_try_kick()
+	if selected_player == 0:
+		teammate_position = teammate_position.move_toward(
+			_clamp_to_field(player_position + Vector2(140.0, 110.0)), SUPPORT_SPEED * delta
+		)
+	else:
+		player_position = player_position.move_toward(
+			_clamp_to_field(teammate_position + Vector2(140.0, -110.0)), SUPPORT_SPEED * delta
+		)
+
+	_update_defender(delta)
+	if ball_owner == 0:
+		ball_position = player_position + Vector2(24.0, 0.0)
+	elif ball_owner == 1:
+		ball_position = teammate_position + Vector2(24.0, 0.0)
+	elif ball_owner == 2:
+		ball_position = defender_position + Vector2(-24.0, 0.0)
+		defender_possession_time += delta
+		if defender_possession_time >= 0.8:
+			_defender_shoot()
 	else:
 		_update_ball(delta)
+
+	if ball_owner == 0 or ball_owner == 1:
+		_try_kick()
 
 	queue_redraw()
 
 
+func _clamp_to_field(position: Vector2) -> Vector2:
+	return Vector2(
+		clampf(position.x, FIELD.position.x + 18.0, FIELD.end.x - 18.0),
+		clampf(position.y, FIELD.position.y + 18.0, FIELD.end.y - 18.0)
+	)
+
+
+func _update_defender(delta: float) -> void:
+	if ball_owner == 2:
+		defender_position = defender_position.move_toward(
+			Vector2(FIELD.position.x + 110.0, 270.0), DEFENDER_SPEED * delta
+		)
+		var controlled_position := player_position if selected_player == 0 else teammate_position
+		if defender_position.distance_to(controlled_position) < 34.0:
+			ball_owner = -1
+			ball_position = defender_position
+			ball_velocity = (controlled_position - defender_position).normalized() * 220.0
+			defender_possession_time = 0.0
+		return
+
+	var target := ball_position
+	if ball_owner == 0:
+		target = player_position
+	elif ball_owner == 1:
+		target = teammate_position
+	defender_position = defender_position.move_toward(target, DEFENDER_SPEED * delta)
+
+	if ball_owner == -1 and ball_height <= 12.0 and defender_position.distance_to(ball_position) < 22.0:
+		ball_owner = 2
+		defender_possession_time = 0.0
+	elif (ball_owner == 0 or ball_owner == 1) and defender_position.distance_to(target) < 30.0:
+		ball_owner = 2
+		defender_possession_time = 0.0
+
+
+func _defender_shoot() -> void:
+	ball_owner = -1
+	ball_position = defender_position + Vector2(-24.0, 0.0)
+	ball_velocity = (Vector2(FIELD.position.x, 270.0) - ball_position).normalized() * 520.0
+	ball_vertical_velocity = 0.0
+	defender_possession_time = 0.0
+
+
 func _try_kick() -> void:
 	if Input.is_action_just_pressed("pass"):
-		_kick(420.0, 0.0)
+		_kick("pass")
 	elif Input.is_action_just_pressed("lob_pass"):
-		_kick(350.0, 280.0)
+		_kick("lob")
 	elif Input.is_action_just_pressed("through_ball"):
-		_kick(500.0, 0.0)
+		_kick("through")
 	elif Input.is_action_just_pressed("shoot"):
-		_kick(700.0, 0.0)
+		_kick("shoot")
 
 
-func _kick(speed: float, lift: float) -> void:
-	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if direction.length_squared() < 0.01:
-		direction = Vector2.RIGHT
-	elif Input.is_action_just_pressed("through_ball"):
-		direction = (direction + Vector2.RIGHT * 1.5).normalized()
+func _kick(kind: String) -> void:
+	var carrier_position := player_position if ball_owner == 0 else teammate_position
+	var receiver_position := teammate_position if ball_owner == 0 else player_position
+	var direction := Vector2.RIGHT
+	var speed := 420.0
+	ball_vertical_velocity = 0.0
 
-	player_has_ball = false
-	ball_position = player_position + direction * 30.0
-	ball_velocity = direction.normalized() * speed
-	ball_vertical_velocity = lift
+	if kind == "pass":
+		direction = (receiver_position - carrier_position).normalized()
+		speed = sqrt(2.0 * BALL_FRICTION * carrier_position.distance_to(receiver_position) * 1.1)
+	elif kind == "lob":
+		direction = (receiver_position - carrier_position).normalized()
+		ball_vertical_velocity = 280.0
+		speed = (carrier_position.distance_to(receiver_position) + 0.5 * BALL_FRICTION * 0.78 * 0.78) / 0.78
+	elif kind == "through":
+		var target := receiver_position + Vector2(100.0, 0.0)
+		direction = (target - carrier_position).normalized()
+		speed = sqrt(2.0 * BALL_FRICTION * carrier_position.distance_to(target) * 1.1)
+	elif kind == "shoot":
+		var aim := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+		direction = aim if aim.length_squared() > 0.01 else Vector2.RIGHT
+		speed = 700.0
+
+	ball_owner = -1
+	ball_position = carrier_position + direction * 30.0
+	ball_velocity = direction * speed
 
 
 func _update_ball(delta: float) -> void:
@@ -70,9 +155,11 @@ func _update_ball(delta: float) -> void:
 		ball_position.y = clampf(ball_position.y, FIELD.position.y + 8.0, FIELD.end.y - 8.0)
 
 	if ball_position.x >= FIELD.end.x and GOAL_TOP <= ball_position.y and ball_position.y <= GOAL_BOTTOM:
-		score += 1
-		player_position = Vector2(260.0, 270.0)
-		player_has_ball = true
+		blue_score += 1
+		_reset_play()
+	elif ball_position.x <= FIELD.position.x and GOAL_TOP <= ball_position.y and ball_position.y <= GOAL_BOTTOM:
+		red_score += 1
+		_reset_play()
 	elif ball_position.x < FIELD.position.x:
 		ball_velocity.x *= -0.75
 		ball_position.x = FIELD.position.x
@@ -80,9 +167,30 @@ func _update_ball(delta: float) -> void:
 		ball_velocity.x *= -0.75
 		ball_position.x = FIELD.end.x
 
-	if ball_height <= 12.0 and ball_position.distance_to(player_position) < 34.0:
-		player_has_ball = true
-		ball_velocity = Vector2.ZERO
+	if ball_height <= 12.0:
+		var player_distance := ball_position.distance_to(player_position)
+		var teammate_distance := ball_position.distance_to(teammate_position)
+		var defender_distance := ball_position.distance_to(defender_position)
+		if defender_distance < 22.0 and defender_distance < minf(player_distance, teammate_distance):
+			ball_owner = 2
+			defender_possession_time = 0.0
+		elif player_distance < 26.0 or teammate_distance < 26.0:
+			selected_player = 0 if player_distance <= teammate_distance else 1
+			ball_owner = selected_player
+			ball_velocity = Vector2.ZERO
+
+
+func _reset_play() -> void:
+	player_position = Vector2(260.0, 270.0)
+	teammate_position = Vector2(370.0, 350.0)
+	defender_position = Vector2(700.0, 270.0)
+	ball_position = player_position + Vector2(24.0, 0.0)
+	ball_velocity = Vector2.ZERO
+	ball_height = 0.0
+	ball_vertical_velocity = 0.0
+	ball_owner = 0
+	selected_player = 0
+	defender_possession_time = 0.0
 
 
 func _draw() -> void:
@@ -101,12 +209,18 @@ func _draw() -> void:
 	draw_rect(Rect2(920.0, GOAL_TOP, 20.0, GOAL_BOTTOM - GOAL_TOP), Color(0.85, 0.85, 0.85), false, 3.0)
 	draw_circle(Vector2(480.0, 270.0), 4.0, Color.WHITE)
 
+	draw_circle(teammate_position, 14.0, Color(0.17, 0.62, 1.0))
+	draw_circle(teammate_position + Vector2(-4.0, -3.0), 4.0, Color(0.95, 0.95, 1.0))
 	draw_circle(player_position, 14.0, Color(0.15, 0.42, 0.95))
 	draw_circle(player_position + Vector2(-4.0, -3.0), 4.0, Color(0.95, 0.95, 1.0))
+	var selected_position := player_position if selected_player == 0 else teammate_position
+	draw_arc(selected_position, 20.0, 0.0, TAU, 32, Color(1.0, 0.9, 0.25), 2.0)
+	draw_circle(defender_position, 15.0, Color(0.86, 0.16, 0.16))
+	draw_circle(defender_position + Vector2(-4.0, -3.0), 4.0, Color(1.0, 0.82, 0.82))
 	var drawn_ball := ball_position - Vector2(0.0, ball_height)
 	draw_circle(drawn_ball + Vector2(2.0, 3.0), 7.0, Color(0.0, 0.0, 0.0, 0.25))
 	draw_circle(drawn_ball, 6.0, Color.WHITE)
 	draw_circle(drawn_ball, 2.0, Color(0.12, 0.12, 0.12))
 
-	draw_string(ThemeDB.fallback_font, Vector2(28.0, 30.0), "BLUE  %d  -  0  RED" % score, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(28.0, 30.0), "BLUE  %d  -  %d  RED" % [blue_score, red_score], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 	draw_string(ThemeDB.fallback_font, Vector2(320.0, 525.0), "Move: Left Stick   Pass: A   Lob: B   Through: Y   Shoot: X", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)

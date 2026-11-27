@@ -12,4 +12,4 @@ A small Godot 4 arcade-football prototype for Windows, using an Xbox controller 
 | Through ball | Y | T |
 | Shoot | X | X |
 
-Open `project.godot` in Godot 4 and run the project. The prototype currently has a single player, a ball, a pitch, and a goal to shoot into.
+Open `project.godot` in Godot 4 and run the project. The prototype includes two blue players, a red defender that chases the ball and can shoot at the blue goal, and scoring for both sides. Passes target the other blue player; control switches to them when they receive the ball.
