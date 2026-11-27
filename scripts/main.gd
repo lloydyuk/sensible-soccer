@@ -4,6 +4,10 @@ const FIELD := Rect2(40.0, 40.0, 880.0, 460.0)
 const PLAYER_SPEED := 250.0
 const SUPPORT_SPEED := 170.0
 const DEFENDER_SPEED := 150.0
+const OPPONENT_CARRY_SPEED := 115.0
+const OPPONENT_SHOT_RANGE := 300.0
+const OPPONENT_SHOT_DELAY := 0.6
+const SHOT_LANE_CLEARANCE := 32.0
 const TACKLE_RANGE := 72.0
 const TACKLE_RECOVERY := 0.8
 const BALL_FRICTION := 260.0
@@ -53,9 +57,6 @@ func _physics_process(delta: float) -> void:
 		ball_position = teammate_position + Vector2(24.0, 0.0)
 	elif ball_owner == 2:
 		ball_position = defender_position + Vector2(-24.0, 0.0)
-		defender_possession_time += delta
-		if defender_possession_time >= 1.5:
-			_defender_shoot()
 	else:
 		_update_ball(delta)
 
@@ -77,9 +78,7 @@ func _update_defender(delta: float) -> void:
 		return
 
 	if ball_owner == 2:
-		defender_position = defender_position.move_toward(
-			Vector2(FIELD.position.x + 110.0, 270.0), DEFENDER_SPEED * delta
-		)
+		_update_opponent_attack(delta)
 		return
 
 	var target := ball_position
@@ -95,6 +94,68 @@ func _update_defender(delta: float) -> void:
 	elif (ball_owner == 0 or ball_owner == 1) and defender_position.distance_to(target) < 30.0:
 		ball_owner = 2
 		defender_possession_time = 0.0
+
+
+func _update_opponent_attack(delta: float) -> void:
+	defender_possession_time += delta
+	var target := _best_goal_target()
+	var lane_clearance := _shot_lane_clearance(target)
+	var goal_distance := defender_position.distance_to(target)
+
+	if (
+		defender_possession_time >= OPPONENT_SHOT_DELAY
+		and goal_distance <= OPPONENT_SHOT_RANGE
+		and lane_clearance >= SHOT_LANE_CLEARANCE
+	):
+		_defender_shoot(target)
+		return
+
+	var direction := (target - defender_position).normalized()
+	var nearest_blue_position := player_position
+	var nearest_blue_distance := defender_position.distance_to(player_position)
+	var teammate_distance := defender_position.distance_to(teammate_position)
+	if teammate_distance < nearest_blue_distance:
+		nearest_blue_position = teammate_position
+		nearest_blue_distance = teammate_distance
+
+	if nearest_blue_distance < 150.0:
+		var space_direction := (defender_position - nearest_blue_position).normalized()
+		var avoidance := (150.0 - nearest_blue_distance) / 150.0
+		direction = (direction + space_direction * avoidance * 1.5).normalized()
+
+	defender_position = _clamp_to_field(
+		defender_position + direction * OPPONENT_CARRY_SPEED * delta
+	)
+
+
+func _best_goal_target() -> Vector2:
+	var best_target := Vector2(FIELD.position.x, 270.0)
+	var best_clearance := -1.0
+	for goal_y in [GOAL_TOP + 12.0, 270.0, GOAL_BOTTOM - 12.0]:
+		var target := Vector2(FIELD.position.x, goal_y)
+		var clearance := _shot_lane_clearance(target)
+		if clearance > best_clearance:
+			best_target = target
+			best_clearance = clearance
+	return best_target
+
+
+func _shot_lane_clearance(target: Vector2) -> float:
+	var shot_vector := target - defender_position
+	var shot_length_squared := shot_vector.length_squared()
+	if shot_length_squared == 0.0:
+		return INF
+
+	var nearest_distance := INF
+	for blue_position in [player_position, teammate_position]:
+		var projection := clampf(
+			(blue_position - defender_position).dot(shot_vector) / shot_length_squared,
+			0.0,
+			1.0
+		)
+		var nearest_point := defender_position + shot_vector * projection
+		nearest_distance = minf(nearest_distance, blue_position.distance_to(nearest_point))
+	return nearest_distance
 
 
 func _try_tackle() -> bool:
@@ -116,10 +177,10 @@ func _try_tackle() -> bool:
 	return true
 
 
-func _defender_shoot() -> void:
+func _defender_shoot(target: Vector2) -> void:
 	ball_owner = -1
 	ball_position = defender_position + Vector2(-24.0, 0.0)
-	ball_velocity = (Vector2(FIELD.position.x, 270.0) - ball_position).normalized() * 520.0
+	ball_velocity = (target - ball_position).normalized() * 520.0
 	ball_vertical_velocity = 0.0
 	defender_possession_time = 0.0
 
