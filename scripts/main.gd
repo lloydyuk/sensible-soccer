@@ -9,6 +9,7 @@ const OPPONENT_SHOT_RANGE := 300.0
 const OPPONENT_SHOT_DELAY := 0.6
 const SHOT_LANE_CLEARANCE := 32.0
 const MAX_PASS_CHARGE := 1.0
+const KICK_PICKUP_GRACE := 0.12
 const TACKLE_RANGE := 72.0
 const TACKLE_RECOVERY := 0.8
 const BALL_FRICTION := 260.0
@@ -28,6 +29,7 @@ var blue_score := 0
 var red_score := 0
 var defender_possession_time := 0.0
 var defender_recovery_time := 0.0
+var ball_pickup_grace_time := 0.0
 var charged_action := ""
 var pass_charge_time := 0.0
 var pass_charge_started_msec := 0
@@ -37,21 +39,17 @@ func _input(event: InputEvent) -> void:
 	for action in ["pass", "lob_pass", "through_ball"]:
 		if event.is_action_pressed(action, false):
 			if (ball_owner == 0 or ball_owner == 1) and charged_action == "":
-				charged_action = action
-				pass_charge_started_msec = Time.get_ticks_msec()
-				pass_charge_time = 0.0
+				_begin_pass_charge(action)
 			return
 		elif event.is_action_released(action):
 			if charged_action == action:
-				_update_pass_charge_time()
-				if ball_owner == 0 or ball_owner == 1:
-					_kick(charged_action, pass_charge_time / MAX_PASS_CHARGE)
-				_clear_pass_charge()
+				_release_pass_charge()
 			return
 
 
 func _physics_process(delta: float) -> void:
 	defender_recovery_time = maxf(0.0, defender_recovery_time - delta)
+	ball_pickup_grace_time = maxf(0.0, ball_pickup_grace_time - delta)
 	if Input.is_action_just_pressed("switch_player"):
 		selected_player = 1 - selected_player
 
@@ -111,7 +109,12 @@ func _update_defender(delta: float) -> void:
 		target = teammate_position
 	defender_position = defender_position.move_toward(target, DEFENDER_SPEED * delta)
 
-	if ball_owner == -1 and ball_height <= 12.0 and defender_position.distance_to(ball_position) < 22.0:
+	if (
+		ball_owner == -1
+		and ball_pickup_grace_time <= 0.0
+		and ball_height <= 12.0
+		and defender_position.distance_to(ball_position) < 22.0
+	):
 		ball_owner = 2
 		defender_possession_time = 0.0
 	elif (ball_owner == 0 or ball_owner == 1) and defender_position.distance_to(target) < 30.0:
@@ -209,9 +212,34 @@ func _defender_shoot(target: Vector2) -> void:
 
 
 func _update_kick_input() -> void:
+	if charged_action == "":
+		for action in ["pass", "lob_pass", "through_ball"]:
+			if Input.is_action_just_pressed(action):
+				_begin_pass_charge(action)
+				break
+
 	_update_pass_charge_time()
+	if charged_action != "" and not Input.is_action_pressed(charged_action):
+		_release_pass_charge()
+		return
+
 	if Input.is_action_just_pressed("shoot"):
 		_kick("shoot")
+
+
+func _begin_pass_charge(action: String) -> void:
+	charged_action = action
+	pass_charge_started_msec = Time.get_ticks_msec()
+	pass_charge_time = 0.0
+
+
+func _release_pass_charge() -> void:
+	_update_pass_charge_time()
+	var action := charged_action
+	var power := pass_charge_time / MAX_PASS_CHARGE
+	_clear_pass_charge()
+	if ball_owner == 0 or ball_owner == 1:
+		_kick(action, power)
 
 
 func _update_pass_charge_time() -> void:
@@ -239,7 +267,7 @@ func _kick(kind: String, power: float = 1.0) -> void:
 		)
 		direction = (pass_target - carrier_position).normalized()
 		speed = _ground_pass_speed(carrier_position.distance_to(pass_target))
-	elif kind == "lob":
+	elif kind == "lob_pass":
 		var lob_target := carrier_position.lerp(
 			receiver_position, lerpf(0.35, 1.15, power)
 		)
@@ -250,7 +278,7 @@ func _kick(kind: String, power: float = 1.0) -> void:
 			carrier_position.distance_to(lob_target)
 			+ 0.5 * BALL_FRICTION * flight_time * flight_time
 		) / flight_time
-	elif kind == "through":
+	elif kind == "through_ball":
 		var target := receiver_position + Vector2(40.0 + 120.0 * power, 0.0)
 		direction = (target - carrier_position).normalized()
 		speed = _ground_pass_speed(carrier_position.distance_to(target))
@@ -262,6 +290,7 @@ func _kick(kind: String, power: float = 1.0) -> void:
 	ball_owner = -1
 	ball_position = carrier_position + direction * 30.0
 	ball_velocity = direction * speed
+	ball_pickup_grace_time = KICK_PICKUP_GRACE
 
 
 func _ground_pass_speed(distance: float) -> float:
@@ -296,7 +325,7 @@ func _update_ball(delta: float) -> void:
 		ball_velocity.x *= -0.75
 		ball_position.x = FIELD.end.x
 
-	if ball_height <= 12.0:
+	if ball_height <= 12.0 and ball_pickup_grace_time <= 0.0:
 		var player_distance := ball_position.distance_to(player_position)
 		var teammate_distance := ball_position.distance_to(teammate_position)
 		var defender_distance := ball_position.distance_to(defender_position)
@@ -321,6 +350,7 @@ func _reset_play() -> void:
 	selected_player = 0
 	defender_possession_time = 0.0
 	defender_recovery_time = 0.0
+	ball_pickup_grace_time = 0.0
 
 
 func _draw() -> void:
