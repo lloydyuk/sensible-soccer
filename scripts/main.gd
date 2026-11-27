@@ -10,6 +10,7 @@ const OPPONENT_SHOT_DELAY := 0.6
 const SHOT_LANE_CLEARANCE := 32.0
 const MAX_PASS_CHARGE := 1.0
 const KICK_PICKUP_GRACE := 0.12
+const KICKER_REACQUIRE_DELAY := 0.8
 const TACKLE_RANGE := 72.0
 const TACKLE_RECOVERY := 0.8
 const BALL_FRICTION := 260.0
@@ -30,6 +31,8 @@ var red_score := 0
 var defender_possession_time := 0.0
 var defender_recovery_time := 0.0
 var ball_pickup_grace_time := 0.0
+var ball_kicker := -1
+var kicker_reacquire_time := 0.0
 var charged_action := ""
 var pass_charge_time := 0.0
 var pass_charge_started_msec := 0
@@ -50,6 +53,7 @@ func _input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	defender_recovery_time = maxf(0.0, defender_recovery_time - delta)
 	ball_pickup_grace_time = maxf(0.0, ball_pickup_grace_time - delta)
+	kicker_reacquire_time = maxf(0.0, kicker_reacquire_time - delta)
 	if Input.is_action_just_pressed("switch_player"):
 		selected_player = 1 - selected_player
 
@@ -198,6 +202,8 @@ func _try_tackle() -> bool:
 	ball_velocity = Vector2.ZERO
 	ball_height = 0.0
 	ball_vertical_velocity = 0.0
+	ball_kicker = -1
+	kicker_reacquire_time = 0.0
 	defender_possession_time = 0.0
 	defender_recovery_time = TACKLE_RECOVERY
 	return true
@@ -205,6 +211,8 @@ func _try_tackle() -> bool:
 
 func _defender_shoot(target: Vector2) -> void:
 	ball_owner = -1
+	ball_kicker = -1
+	kicker_reacquire_time = 0.0
 	ball_position = defender_position + Vector2(-24.0, 0.0)
 	ball_velocity = (target - ball_position).normalized() * 520.0
 	ball_vertical_velocity = 0.0
@@ -287,6 +295,8 @@ func _kick(kind: String, power: float = 1.0) -> void:
 		direction = aim if aim.length_squared() > 0.01 else Vector2.RIGHT
 		speed = 700.0
 
+	ball_kicker = ball_owner if ball_owner == 0 or ball_owner == 1 else -1
+	kicker_reacquire_time = KICKER_REACQUIRE_DELAY if ball_kicker != -1 else 0.0
 	ball_owner = -1
 	ball_position = carrier_position + direction * 30.0
 	ball_velocity = direction * speed
@@ -331,11 +341,21 @@ func _update_ball(delta: float) -> void:
 		var defender_distance := ball_position.distance_to(defender_position)
 		if defender_distance < 22.0 and defender_distance < minf(player_distance, teammate_distance):
 			ball_owner = 2
-			defender_possession_time = 0.0
-		elif player_distance < 26.0 or teammate_distance < 26.0:
-			selected_player = 0 if player_distance <= teammate_distance else 1
-			ball_owner = selected_player
 			ball_velocity = Vector2.ZERO
+			defender_possession_time = 0.0
+		else:
+			var can_pickup_player := not (ball_kicker == 0 and kicker_reacquire_time > 0.0)
+			var can_pickup_teammate := not (ball_kicker == 1 and kicker_reacquire_time > 0.0)
+			if can_pickup_player and player_distance < 26.0:
+				selected_player = 0
+				ball_owner = 0
+			elif can_pickup_teammate and teammate_distance < 26.0:
+				selected_player = 1
+				ball_owner = 1
+			if ball_owner == 0 or ball_owner == 1:
+				ball_kicker = -1
+				kicker_reacquire_time = 0.0
+				ball_velocity = Vector2.ZERO
 
 
 func _reset_play() -> void:
@@ -351,6 +371,8 @@ func _reset_play() -> void:
 	defender_possession_time = 0.0
 	defender_recovery_time = 0.0
 	ball_pickup_grace_time = 0.0
+	ball_kicker = -1
+	kicker_reacquire_time = 0.0
 
 
 func _draw() -> void:
